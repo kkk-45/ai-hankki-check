@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#f7f8f3">
+<title>AI 한끼체크 | 균형 잡힌 식사</title>
+<style>
+:root{--ink:#243329;--muted:#68756b;--green:#47765a;--pale:#edf4eb;--line:#e2e9df;--cream:#f7f8f3;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:28px 18px 56px}
+header{text-align:center;padding:18px 0 24px}.leaf{font-size:30px}h1{font-size:clamp(28px,6vw,40px);margin:8px 0 6px;letter-spacing:-1.5px}.sub{color:var(--muted);margin:0;font-size:15px}
+.panel{background:var(--white);border:1px solid var(--line);border-radius:22px;padding:22px;margin:14px 0;box-shadow:0 8px 26px #253b2910}
+h2{font-size:19px;margin:0 0 8px}.hint{font-size:14px;color:var(--muted);line-height:1.6;margin:0 0 16px}
+.drop{border:2px dashed #bfd0bf;border-radius:18px;background:#fbfdf9;padding:24px 14px;text-align:center;cursor:pointer;display:block}
+.drop:hover{background:#f4f8f1}.drop strong{display:block;margin:8px 0 4px}.drop small{color:var(--muted)}
+input[type=file]{display:none}#preview{display:none;width:100%;max-height:340px;object-fit:contain;border-radius:15px;margin-top:16px;background:#f3f4f0}
+.actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}button{border:0;border-radius:13px;padding:14px 18px;font-size:15px;font-weight:700;cursor:pointer}
+.primary{background:var(--green);color:white;flex:1}.secondary{background:var(--pale);color:var(--green)}button:disabled{opacity:.45;cursor:not-allowed}
+.status{font-size:14px;color:var(--muted);margin-top:12px;min-height:20px}
+.result{display:none}.result-top{display:flex;align-items:center;gap:12px}.result-icon{width:48px;height:48px;border-radius:15px;background:var(--pale);display:grid;place-items:center;font-size:24px}
+.result-name{font-size:22px;font-weight:800}.percent{margin-left:auto;font-size:19px;font-weight:800;color:var(--green)}
+.advice{background:#f5f8f2;border-radius:15px;padding:16px;line-height:1.7;margin:18px 0 8px}
+.bar-row{display:grid;grid-template-columns:112px 1fr 48px;gap:9px;align-items:center;font-size:13px;margin:12px 0}.track{height:9px;border-radius:99px;background:#edf0eb;overflow:hidden}.fill{height:100%;background:#6f9b78;border-radius:99px;width:0}
+.note{font-size:12px;color:var(--muted);line-height:1.65;margin:16px 2px 0}
+footer{text-align:center;color:#849087;font-size:12px;padding:22px 8px}
+@media(max-width:480px){.panel{padding:18px}.bar-row{grid-template-columns:94px 1fr 42px;gap:7px;font-size:12px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div class="leaf">🥗</div><h1>AI 한끼체크</h1><p class="sub">AI와 함께하는 균형 잡힌 식사</p></header>
+<section class="panel">
+<h2>오늘의 식사 체크하기</h2>
+<p class="hint">식사 사진을 올리면 AI가 사진에 보이는 식사 구성을 네 가지 유형 중 하나로 분류해요.</p>
+<label class="drop" for="photo">
+  <div style="font-size:30px">📷</div><strong>식사 사진 선택하기</strong><small>JPG, PNG 등 이미지 파일을 선택해 주세요.</small>
+  <img id="preview" alt="업로드한 식사 사진 미리보기">
+</label>
+<input id="photo" type="file" accept="image/*">
+<div class="actions">
+<button id="analyze" class="primary" disabled>사진 분석하기</button>
+<button id="reset" class="secondary" type="button">다시 선택</button>
+</div>
+<div id="status" class="status" role="status">AI 모델을 불러오는 중입니다...</div>
+</section>
+<section id="result" class="panel result" aria-live="polite">
+<h2>분석 결과</h2>
+<div class="result-top"><div class="result-icon">🍽️</div><div class="result-name" id="className"></div><div class="percent" id="confidence"></div></div>
+<div id="advice" class="advice"></div>
+<h2 style="font-size:16px;margin-top:18px">유형별 예측 결과</h2>
+<div id="bars"></div>
+<p class="note">표시된 확률은 AI 모델의 예측 확률이며, 실제 영양소 함량이나 건강 상태를 측정한 값은 아닙니다. 사진에 보이는 음식 구성만을 바탕으로 분류하므로 촬영 각도와 음식 배치 등에 따라 결과가 달라질 수 있습니다.</p>
+</section>
+<footer>AI 한끼체크 · 균형 잡힌 식사 습관을 위한 참고 정보</footer>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.7.4/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8.4/dist/teachablemachine-image.min.js"></script>
+<script>
+const MODEL_URL = "./model/";
+const adviceMap = {
+ "균형 잡힌 식사":"오늘 식사는 여러 식품군이 골고루 포함되어 있네요! 지금처럼 다양한 식품을 함께 섭취하는 습관을 유지해 보세요.",
+ "채소 부족 식사":"이 식사는 채소가 부족해 보여요! 브로콜리, 당근, 시금치 등 다양한 채소 반찬을 곁들여 보는 건 어떨까요?",
+ "단백질 부족 식사":"이 식사는 단백질 식품이 부족해 보여요! 닭고기, 달걀, 두부 등 단백질 식품을 더해 보세요.",
+ "탄수화물 위주 식사":"이 식사는 탄수화물 식품 위주로 구성되어 있어요! 생선이나 두부 같은 단백질 식품과 채소를 함께 곁들여 보세요."
+};
+let model = null, selectedImage = null;
+const fileInput=document.getElementById("photo"), preview=document.getElementById("preview");
+const analyzeBtn=document.getElementById("analyze"), statusEl=document.getElementById("status");
+async function loadModel(){
+ try{
+  model=await tmImage.load(MODEL_URL+"model.json", MODEL_URL+"metadata.json");
+  statusEl.textContent="준비 완료! 식사 사진을 선택해 주세요.";
+  analyzeBtn.disabled=!selectedImage;
+ }catch(e){
+  console.error(e);
+  statusEl.textContent="AI 모델을 불러오지 못했어요. 인터넷 연결과 model 폴더의 파일을 확인해 주세요.";
+ }
+}
+fileInput.addEventListener("change",e=>{
+ const file=e.target.files && e.target.files[0]; if(!file)return;
+ if(!file.type.startsWith("image/")){statusEl.textContent="이미지 파일을 선택해 주세요.";return;}
+ selectedImage=new Image();
+ const url=URL.createObjectURL(file);
+ selectedImage.onload=()=>{preview.src=url;preview.style.display="block";analyzeBtn.disabled=!model;statusEl.textContent="사진이 준비됐어요. 분석하기를 눌러 주세요.";document.getElementById("result").style.display="none";};
+ selectedImage.onerror=()=>{statusEl.textContent="사진을 읽지 못했어요. 다른 이미지로 시도해 주세요.";};
+ selectedImage.src=url;
+});
+analyzeBtn.addEventListener("click",async()=>{
+ if(!model||!selectedImage)return;
+ analyzeBtn.disabled=true;statusEl.textContent="사진을 분석하고 있어요...";
+ try{
+  const predictions=await model.predict(selectedImage);
+  predictions.sort((a,b)=>b.probability-a.probability);
+  const best=predictions[0], pct=(best.probability*100).toFixed(1);
+  document.getElementById("className").textContent=best.className;
+  document.getElementById("confidence").textContent=pct+"%";
+  document.getElementById("advice").textContent=adviceMap[best.className]||"사진에 보이는 식사 구성을 참고해 보세요.";
+  document.getElementById("bars").innerHTML="";
+  predictions.forEach(p=>{
+   const row=document.createElement("div");row.className="bar-row";
+   const label=document.createElement("div");label.textContent=p.className;
+   const track=document.createElement("div");track.className="track";
+   const fill=document.createElement("div");fill.className="fill";fill.style.width=(p.probability*100)+"%";track.appendChild(fill);
+   const value=document.createElement("div");value.textContent=(p.probability*100).toFixed(1)+"%";
+   row.append(label,track,value);document.getElementById("bars").appendChild(row);
+  });
+  document.getElementById("result").style.display="block";
+  statusEl.textContent="분석이 완료됐어요.";
+ }catch(e){console.error(e);statusEl.textContent="분석 중 오류가 발생했어요. 다른 사진으로 다시 시도해 주세요.";}
+ finally{analyzeBtn.disabled=!model;}
+});
+document.getElementById("reset").addEventListener("click",()=>{
+ fileInput.value="";selectedImage=null;preview.removeAttribute("src");preview.style.display="none";
+ document.getElementById("result").style.display="none";analyzeBtn.disabled=!model;
+ statusEl.textContent=model?"사진을 선택해 주세요.":"AI 모델을 불러오는 중입니다.";
+});
+loadModel();
+</script>
+</body>
+</html>
